@@ -3,7 +3,7 @@
 ;   CapsLock          mouse mode on / off (pointer gets a blue outline while on; see make-cursor.ps1)
 ;   In mouse mode:
 ;     J K L ;         move   left / up / down / right   (speeds up; hold A for slow/precise)
-;     M , . /         scroll left / down / up / right
+;     M , . /         scroll left / up / down / right
 ;     F D S           left / right / middle click       (hold F to drag)
 ;   Ctrl+M            passed through (Fluent Search Screen Search), also in mouse mode
 ;   Shift+CapsLock    real Caps Lock
@@ -34,7 +34,7 @@ CURSOR_IDS       := [32512, 32513, 32649]               ; replaces: arrow, text 
 
 ; ---- physical keys ----
 K_LEFT := "sc024", K_UP := "sc025", K_DOWN := "sc026", K_RIGHT := "sc027"   ; J K L ;
-S_LEFT := "sc032", S_DOWN := "sc033", S_UP := "sc034", S_RIGHT := "sc035"   ; M , . /
+S_LEFT := "sc032", S_UP := "sc033", S_DOWN := "sc034", S_RIGHT := "sc035"   ; M , . /
 B_LEFT := "sc021", B_RIGHT := "sc020", B_MIDDLE := "sc01F"                  ; F D S
 K_SLOW := "sc01E"                                                           ; A
 
@@ -53,7 +53,14 @@ Hotkey "*" B_RIGHT,  (*) => ButtonDown("R", B_RIGHT)
 Hotkey "*" B_MIDDLE, (*) => ButtonDown("M", B_MIDDLE)
 HotIf
 
-CapsLock::SetMode(!mouseMode)
+; Caps Lock stays forced off, so a stray modifier can't switch it on; Shift+CapsLock is the only way to toggle it
+SetCapsLockState "AlwaysOff"
+*CapsLock:: {
+    if GetKeyState("Shift")
+        SetCapsLockState GetKeyState("CapsLock", "T") ? "AlwaysOff" : "AlwaysOn"
+    else
+        SetMode(!mouseMode)
+}
 
 #SuspendExempt
 ^!F12:: {

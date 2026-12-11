@@ -6,9 +6,9 @@ Control the mouse from the keyboard on Windows. An [AutoHotkey v2](https://www.a
 |---|---|
 | **CapsLock** | Mouse mode on / off. While on, the pointer gets a blue outline. |
 | `J` `K` `L` `;` | Move left / up / down / right. Speeds up while held; hold `A` for slow, precise moves. |
-| `M` `,` `.` `/` | Scroll left / down / up / right. |
+| `M` `,` `.` `/` | Scroll left / up / down / right. |
 | `F` `D` `S` | Left / right / middle click. Hold `F` to drag. |
-| Shift+CapsLock | Normal Caps Lock. |
+| Shift+CapsLock | Caps Lock on / off (the only way; it is kept off otherwise, so it can't turn on by accident). |
 | Ctrl+Alt+F12 | Pause / resume the script. |
 
 The keys are physical positions (scan codes), so they work on any layout, e.g. Czech QWERTZ.
@@ -25,4 +25,5 @@ Ctrl+M is let through even in mouse mode, for [Fluent Search](https://fluentsear
 
 ## Limits
 - Can't control windows running as administrator unless the script runs as administrator too.
+  There, CapsLock acts as plain Caps Lock.
 - In mouse mode the text cursor and link hand are shown as the outlined arrow.
