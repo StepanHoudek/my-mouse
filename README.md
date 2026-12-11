@@ -19,7 +19,8 @@ In mouse mode:
 | Left / right / middle click (hold left to drag) | `F` `D` `S` | `J` `K` `L` |
 
 The keys are physical positions (scan codes), so they work on any layout; on Czech QWERTZ the right-hand mode's scroll keys read `Y X C V`.
-With Ctrl held, keys go to the app as usual (Ctrl+C/V, Ctrl+M for [Fluent Search](https://fluentsearch.net/) Screen Search); the click keys give Ctrl+click.
+Any other letter or digit leaves mouse mode and is typed as usual.
+With Ctrl held, keys go to the app as usual (Ctrl+C/V); the click keys give Ctrl+click.
 
 ## Setup
 1. Install AutoHotkey v2: `winget install AutoHotkey.AutoHotkey --scope user`

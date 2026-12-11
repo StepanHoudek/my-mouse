@@ -7,7 +7,8 @@
 ;     slow, precise moves (hold)        A                 ;
 ;     scroll left / up / down / right   Z X C V           M , . /     (Z = Y on Czech QWERTZ)
 ;     left / right / middle click       F D S             J K L       (hold left click to drag)
-;   Ctrl + a key passes through in mouse mode (Ctrl+C/V, Ctrl+M for Fluent Search), except clicks: Ctrl+click
+;   Any other letter or digit leaves mouse mode and is typed as usual
+;   Ctrl + a key passes through in mouse mode (Ctrl+C/V), except clicks: Ctrl+click
 ;   Shift+CapsLock    real Caps Lock
 ;   Ctrl+Alt+F12      pause / resume this script
 ;
@@ -61,19 +62,29 @@ held := Map()                       ; "L"/"R"/"M" -> physical key holding that b
 SetPointer(false)                   ; undo a pointer left over if the script was killed
 OnExit((*) => (SetPointer(false), 0))   ; must return 0, or the exit is cancelled
 
-; mouse keys of the active hand; with Ctrl held only the clicks (Ctrl+click), so Ctrl+C/V/M etc. still work
+; mouse keys of the active hand; with Ctrl held only the clicks (Ctrl+click), so Ctrl+C/V etc. still work
 IsButton(role) => role = "L" || role = "R" || role = "M"
-RoleOf(hk) => ROLES[hand].Get(SubStr(hk, 2), "")
+KeyOf(hk) => RegExReplace(hk, "^[~*$]+")        ; "~*sc024" -> "sc024"
+RoleOf(hk) => ROLES[hand].Get(KeyOf(hk), "")
 HotIf (hk) => mouseMode && (r := RoleOf(hk)) != "" && (IsButton(r) || !GetKeyState("Ctrl"))
 for _, keys in HANDS
     for role, sc in keys
         try Hotkey "*" sc, OnMouseKey   ; try: the same key appears in both hands
 HotIf
 
+; any other letter or digit (no Ctrl/Alt/Win) leaves mouse mode and is typed as usual
+ExitsMode(hk) => mouseMode && RoleOf(hk) = ""
+    && !GetKeyState("Ctrl") && !GetKeyState("Alt") && !GetKeyState("LWin") && !GetKeyState("RWin")
+HotIf ExitsMode
+for range in [[0x02, 0x0B], [0x10, 0x19], [0x1E, 0x26], [0x2C, 0x32]]   ; 1-0, Q-P, A-L, Z-M
+    Loop range[2] - range[1] + 1
+        Hotkey "~*sc" Format("{:03X}", range[1] + A_Index - 1), (*) => SetMode(false)
+HotIf
+
 OnMouseKey(hk) {
     r := RoleOf(hk)
     if IsButton(r)
-        ButtonDown(r, SubStr(hk, 2))
+        ButtonDown(r, KeyOf(hk))
     ; other keys: just swallowed; Tick() reads their physical state
 }
 
