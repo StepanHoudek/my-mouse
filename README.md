@@ -5,14 +5,21 @@ Control the mouse from the keyboard on Windows. An [AutoHotkey v2](https://www.a
 | Key | Action |
 |---|---|
 | **CapsLock** | Mouse mode on / off. While on, the pointer gets a blue outline. |
-| `J` `K` `L` `;` | Move left / up / down / right. Speeds up while held; hold `A` for slow, precise moves. |
-| `M` `,` `.` `/` | Scroll left / up / down / right. |
-| `F` `D` `S` | Left / right / middle click. Hold `F` to drag. |
+| **Ctrl+CapsLock** | Switch between right-hand and left-hand keys (remembered across restarts). |
 | Shift+CapsLock | Caps Lock on / off (the only way; it is kept off otherwise, so it can't turn on by accident). |
 | Ctrl+Alt+F12 | Pause / resume the script. |
 
-The keys are physical positions (scan codes), so they work on any layout, e.g. Czech QWERTZ.
-Ctrl+M is let through even in mouse mode, for [Fluent Search](https://fluentsearch.net/) Screen Search.
+In mouse mode:
+
+| Action | Right hand | Left hand |
+|---|---|---|
+| Move left / up / down / right (speeds up while held) | `J` `K` `L` `;` | `A` `S` `D` `F` |
+| Slow, precise moves (hold) | `A` | `;` |
+| Scroll left / up / down / right (other hand than moving) | `Z` `X` `C` `V` | `M` `,` `.` `/` |
+| Left / right / middle click (hold left to drag) | `F` `D` `S` | `J` `K` `L` |
+
+The keys are physical positions (scan codes), so they work on any layout; on Czech QWERTZ the right-hand mode's scroll keys read `Y X C V`.
+With Ctrl held, keys go to the app as usual (Ctrl+C/V, Ctrl+M for [Fluent Search](https://fluentsearch.net/) Screen Search); the click keys give Ctrl+click.
 
 ## Setup
 1. Install AutoHotkey v2: `winget install AutoHotkey.AutoHotkey --scope user`

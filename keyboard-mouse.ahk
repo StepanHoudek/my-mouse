@@ -1,15 +1,17 @@
 ; keyboard-mouse.ahk - CapsLock toggles a mouse mode (AutoHotkey v2)
 ;
 ;   CapsLock          mouse mode on / off (pointer gets a blue outline while on; see make-cursor.ps1)
-;   In mouse mode:
-;     J K L ;         move   left / up / down / right   (speeds up; hold A for slow/precise)
-;     M , . /         scroll left / up / down / right
-;     F D S           left / right / middle click       (hold F to drag)
-;   Ctrl+M            passed through (Fluent Search Screen Search), also in mouse mode
+;   Ctrl+CapsLock     switch hands (remembered across restarts)
+;   In mouse mode:                   right hand        left hand
+;     move   left / up / down / right   J K L ;           A S D F     (speeds up while held)
+;     slow, precise moves (hold)        A                 ;
+;     scroll left / up / down / right   Z X C V           M , . /     (Z = Y on Czech QWERTZ)
+;     left / right / middle click       F D S             J K L       (hold left click to drag)
+;   Ctrl + a key passes through in mouse mode (Ctrl+C/V, Ctrl+M for Fluent Search), except clicks: Ctrl+click
 ;   Shift+CapsLock    real Caps Lock
 ;   Ctrl+Alt+F12      pause / resume this script
 ;
-; Keys are physical positions (scan codes, US labels above), so they also work on Czech QWERTZ.
+; Keys are physical positions (scan codes, US labels above), so they work on any layout.
 
 #Requires AutoHotkey v2.0
 #SingleInstance Force
@@ -25,39 +27,63 @@ TICK_MS          := 10
 MOVE_START       := 3      ; px per tick when a move key is first pressed
 MOVE_MAX         := 40     ; px per tick at full speed
 MOVE_ACCEL       := 0.05   ; extra px per tick for every ms the key is held
-MOVE_SLOW        := 1      ; px per tick while A is held
+MOVE_SLOW        := 1      ; px per tick while the slow key is held
 SCROLL_MS        := 50     ; ms between wheel notches while a scroll key is held
 EXIT_AFTER_CLICK := false  ; leave mouse mode after a left click
-DOUBLE_CLICK_MS  := 300    ; ...but wait this long, so a second F still makes a double-click
+DOUBLE_CLICK_MS  := 300    ; ...but wait this long, so a second click still makes a double-click
 CURSOR_FILE      := A_ScriptDir "\keyboard-mouse.cur"   ; pointer shown in mouse mode
 CURSOR_IDS       := [32512, 32513, 32649]               ; replaces: arrow, text I-beam, link hand
+SETTINGS_KEY     := "HKCU\Software\keyboard-mouse"      ; remembers the chosen hand
 
-; ---- physical keys ----
-K_LEFT := "sc024", K_UP := "sc025", K_DOWN := "sc026", K_RIGHT := "sc027"   ; J K L ;
-S_LEFT := "sc032", S_UP := "sc033", S_DOWN := "sc034", S_RIGHT := "sc035"   ; M , . /
-B_LEFT := "sc021", B_RIGHT := "sc020", B_MIDDLE := "sc01F"                  ; F D S
-K_SLOW := "sc01E"                                                           ; A
+; ---- physical keys per hand: role -> scan code ----
+HANDS := Map(
+    ; scrolling is on the other hand than moving, together with the clicks
+    "right", Map("left", "sc024", "up", "sc025", "down", "sc026", "right", "sc027"    ; J K L ;
+               , "sLeft", "sc02C", "sUp", "sc02D", "sDown", "sc02E", "sRight", "sc02F" ; Z X C V
+               , "L", "sc021", "R", "sc020", "M", "sc01F", "slow", "sc01E"),         ; F D S, A
+    "left",  Map("left", "sc01E", "up", "sc01F", "down", "sc020", "right", "sc021"    ; A S D F
+               , "sLeft", "sc032", "sUp", "sc033", "sDown", "sc034", "sRight", "sc035" ; M , . /
+               , "L", "sc024", "R", "sc025", "M", "sc026", "slow", "sc027"))         ; J K L, ;
+ROLES := Map()                      ; hand -> (scan code -> role)
+for hand, keys in HANDS {
+    ROLES[hand] := Map(), ROLES[hand].CaseSense := false
+    for role, sc in keys
+        ROLES[hand][sc] := role
+}
 
 ; ---- state ----
+hand := RegRead(SETTINGS_KEY, "Hand", "right")
+if !HANDS.Has(hand)
+    hand := "right"
+K := HANDS[hand]
 mouseMode := false, moving := false, moveStartAt := 0, lastScrollAt := 0
 held := Map()                       ; "L"/"R"/"M" -> physical key holding that button
 SetPointer(false)                   ; undo a pointer left over if the script was killed
 OnExit((*) => (SetPointer(false), 0))   ; must return 0, or the exit is cancelled
 
-; in mouse mode, except Ctrl+M, which goes through to Fluent Search's Screen Search
-HotIf (hk) => mouseMode && !(hk = "*" S_LEFT && GetKeyState("Ctrl"))
-for sc in [K_LEFT, K_UP, K_DOWN, K_RIGHT, S_LEFT, S_DOWN, S_UP, S_RIGHT, K_SLOW]
-    Hotkey "*" sc, (*) => 0         ; swallow the key; Tick() reads its physical state
-Hotkey "*" B_LEFT,   (*) => ButtonDown("L", B_LEFT)
-Hotkey "*" B_RIGHT,  (*) => ButtonDown("R", B_RIGHT)
-Hotkey "*" B_MIDDLE, (*) => ButtonDown("M", B_MIDDLE)
+; mouse keys of the active hand; with Ctrl held only the clicks (Ctrl+click), so Ctrl+C/V/M etc. still work
+IsButton(role) => role = "L" || role = "R" || role = "M"
+RoleOf(hk) => ROLES[hand].Get(SubStr(hk, 2), "")
+HotIf (hk) => mouseMode && (r := RoleOf(hk)) != "" && (IsButton(r) || !GetKeyState("Ctrl"))
+for _, keys in HANDS
+    for role, sc in keys
+        try Hotkey "*" sc, OnMouseKey   ; try: the same key appears in both hands
 HotIf
+
+OnMouseKey(hk) {
+    r := RoleOf(hk)
+    if IsButton(r)
+        ButtonDown(r, SubStr(hk, 2))
+    ; other keys: just swallowed; Tick() reads their physical state
+}
 
 ; Caps Lock stays forced off, so a stray modifier can't switch it on; Shift+CapsLock is the only way to toggle it
 SetCapsLockState "AlwaysOff"
 *CapsLock:: {
     if GetKeyState("Shift")
         SetCapsLockState GetKeyState("CapsLock", "T") ? "AlwaysOff" : "AlwaysOn"
+    else if GetKeyState("Ctrl")
+        SwitchHand()
     else
         SetMode(!mouseMode)
 }
@@ -70,6 +96,15 @@ SetCapsLockState "AlwaysOff"
     SetTimer () => ToolTip(), -1000
 }
 #SuspendExempt false
+
+SwitchHand() {
+    global hand, K, moving
+    hand := hand = "right" ? "left" : "right"
+    K := HANDS[hand], moving := false
+    RegWrite hand, "REG_SZ", SETTINGS_KEY, "Hand"
+    ToolTip hand = "left" ? "Mouse: left hand (ASDF move, JKL click)" : "Mouse: right hand (JKL; move, FDS click)"
+    SetTimer () => ToolTip(), -1500
+}
 
 SetMode(on) {
     global mouseMode, moving
@@ -113,17 +148,22 @@ Tick() {
             SetTimer Tick, 0
         return
     }
-    dx := GetKeyState(K_RIGHT, "P") - GetKeyState(K_LEFT, "P")
-    dy := GetKeyState(K_DOWN, "P") - GetKeyState(K_UP, "P")
+    if GetKeyState("Ctrl") {        ; Ctrl+key goes to the app, so don't move or scroll
+        moving := false
+        return
+    }
+    P(role) => GetKeyState(K[role], "P")
+    dx := P("right") - P("left")
+    dy := P("down") - P("up")
     if (dx || dy) {
         if !moving
             moving := true, moveStartAt := A_TickCount
-        v := GetKeyState(K_SLOW, "P") ? MOVE_SLOW : Min(MOVE_MAX, MOVE_START + (A_TickCount - moveStartAt) * MOVE_ACCEL)
+        v := P("slow") ? MOVE_SLOW : Min(MOVE_MAX, MOVE_START + (A_TickCount - moveStartAt) * MOVE_ACCEL)
         MouseMove Round(dx * v), Round(dy * v), 0, "R"
     } else
         moving := false
-    sx := GetKeyState(S_RIGHT, "P") - (GetKeyState(S_LEFT, "P") && !GetKeyState("Ctrl"))
-    sy := GetKeyState(S_DOWN, "P") - GetKeyState(S_UP, "P")
+    sx := P("sRight") - P("sLeft")
+    sy := P("sDown") - P("sUp")
     if (sx || sy) && A_TickCount - lastScrollAt >= SCROLL_MS {
         lastScrollAt := A_TickCount
         if sy
