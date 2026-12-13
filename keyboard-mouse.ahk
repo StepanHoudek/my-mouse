@@ -7,6 +7,7 @@
 ;     slow, precise moves (hold)        A                 ;
 ;     scroll left / up / down / right   Z X C V           M , . /     (Z = Y on Czech QWERTZ)
 ;     left / double / right click       F D S             J K L       (hold left click to drag)
+;       double key held longer = middle click (hold to drag); swap with SHORT_IS_DOUBLE
 ;   Any other letter or digit leaves mouse mode and is typed as usual
 ;   Ctrl + a key passes through in mouse mode (Ctrl+C/V), except clicks: Ctrl+click
 ;   Shift+CapsLock    real Caps Lock
@@ -32,6 +33,8 @@ MOVE_SLOW        := 1      ; px per tick while the slow key is held
 SCROLL_MS        := 50     ; ms between wheel notches while a scroll key is held
 EXIT_AFTER_CLICK := false  ; leave mouse mode after a left click
 DOUBLE_CLICK_MS  := 300    ; ...but wait this long, so a second click still makes a double-click
+LONG_PRESS_MS    := 250    ; double key held at least this long counts as a long press
+SHORT_IS_DOUBLE  := true   ; double key: short = double-click, long = middle click; false = the other way round
 CURSOR_FILE      := A_ScriptDir "\keyboard-mouse.cur"   ; pointer shown in mouse mode
 CURSOR_IDS       := [32512, 32513, 32649]               ; replaces: arrow, text I-beam, link hand
 SETTINGS_KEY     := "HKCU\Software\keyboard-mouse"      ; remembers the chosen hand
@@ -59,7 +62,7 @@ if !HANDS.Has(hand)
 K := HANDS[hand]
 mouseMode := false, moving := false, moveStartAt := 0, lastScrollAt := 0
 held := Map()                       ; "L"/"R" -> physical key holding that button
-dblKey := ""                        ; physical double-click key while it is held
+dblKey := "", dblDownAt := 0, dblLong := false  ; double/middle key while held; its long-press action fired
 SetPointer(false)                   ; undo a pointer left over if the script was killed
 OnExit((*) => (SetPointer(false), 0))   ; must return 0, or the exit is cancelled
 
@@ -83,13 +86,11 @@ for range in [[0x02, 0x0B], [0x10, 0x19], [0x1E, 0x26], [0x2C, 0x32]]   ; 1-0, Q
 HotIf
 
 OnMouseKey(hk) {
-    global dblKey
+    global dblKey, dblDownAt, dblLong
     r := RoleOf(hk)
-    if r = "D" {                    ; double-click once per press, not on key auto-repeat
-        if dblKey = "" {
-            dblKey := KeyOf(hk)
-            Send "{Blind}{Click 2}"
-        }
+    if r = "D" {                    ; Tick() decides short or long press; ignore key auto-repeat
+        if dblKey = ""
+            dblKey := KeyOf(hk), dblDownAt := A_TickCount, dblLong := false
     } else if IsButton(r)
         ButtonDown(r, KeyOf(hk))
     ; other keys: just swallowed; Tick() reads their physical state
@@ -152,10 +153,27 @@ ButtonDown(btn, sc) {
     Send "{Blind}{" btn "Button down}"
 }
 
+; double/middle key: short press acts on release, long press once the key has been held long enough
+DblKeyTick() {
+    global dblKey, dblLong
+    if dblKey = ""
+        return
+    if !GetKeyState(dblKey, "P") {
+        if !dblLong                 ; short press
+            Send SHORT_IS_DOUBLE ? "{Blind}{Click 2}" : "{Blind}{MButton}"
+        dblKey := ""                ; a held middle button is released by Tick() via `held`
+    } else if !dblLong && A_TickCount - dblDownAt >= LONG_PRESS_MS {
+        dblLong := true
+        if SHORT_IS_DOUBLE
+            ButtonDown("M", dblKey) ; middle button stays down while the key is held
+        else
+            Send "{Blind}{Click 2}"
+    }
+}
+
 Tick() {
-    global moving, moveStartAt, lastScrollAt, dblKey
-    if dblKey != "" && !GetKeyState(dblKey, "P")
-        dblKey := ""
+    global moving, moveStartAt, lastScrollAt
+    DblKeyTick()
     for btn, sc in held.Clone()     ; release buttons whose key is up
         if !GetKeyState(sc, "P") {
             Send "{Blind}{" btn "Button up}"

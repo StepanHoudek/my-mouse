@@ -17,6 +17,7 @@ In mouse mode:
 | Slow, precise moves (hold) | `A` | `;` |
 | Scroll left / up / down / right (other hand than moving) | `Z` `X` `C` `V` | `M` `,` `.` `/` |
 | Left click (hold to drag) / double-click / right click | `F` `D` `S` | `J` `K` `L` |
+| Middle click: hold the double-click key (keep holding to drag) | `D` | `K` |
 
 The keys are physical positions (scan codes), so they work on any layout; on Czech QWERTZ the right-hand mode's scroll keys read `Y X C V`.
 Any other letter or digit leaves mouse mode and is typed as usual.
@@ -29,6 +30,7 @@ With Ctrl held, keys go to the app as usual (Ctrl+C/V); the click keys give Ctrl
 
 ## Customise
 - Speeds, scrolling and keys: the settings at the top of `keyboard-mouse.ahk`. Reload by double-clicking the file.
+- `SHORT_IS_DOUBLE := false` swaps the double-click key: short press = middle click, long press = double-click. `LONG_PRESS_MS` sets how long a long press is.
 - Pointer outline: `pwsh -File make-cursor.ps1 -Color FFB000 -Width 4 -Alpha 230` rebuilds `keyboard-mouse.cur`.
 
 ## Limits
