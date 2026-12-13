@@ -10,7 +10,10 @@
 ;       double key held longer = middle click (hold to drag); swap with SHORT_IS_DOUBLE
 ;   When you stop moving, the pointer snaps onto a small button within reach (tab close, toolbar icon...);
 ;     hold the slow key while stopping to skip it
-;   Any other letter or digit leaves mouse mode and is typed as usual
+;   Any other letter or digit leaves mouse mode and is typed as usual; mouse keys tapped at typing
+;     speed just before it are typed too. So a quick click waits CLICK_WAIT_MS after release,
+;     in case it was a letter
+;   Mouse mode also ends after a click into a text field
 ;   Ctrl + a key passes through in mouse mode (Ctrl+C/V), except clicks: Ctrl+click
 ;   Shift+CapsLock    real Caps Lock
 ;   Ctrl+Alt+F12      pause / resume this script
@@ -36,6 +39,12 @@ MOVE_SLOW        := 1      ; px per tick while the slow key is held
 SCROLL_MS        := 50     ; ms between wheel notches while a scroll key is held
 EXIT_AFTER_CLICK := false  ; leave mouse mode after a left click
 DOUBLE_CLICK_MS  := 300    ; ...but wait this long, so a second click still makes a double-click
+TEXT_CLICK_EXIT  := true   ; leave mouse mode after a left/double click lands in a text field (same wait)
+RETYPE_GAP_MS    := 350    ; mouse keys tapped this close together just before a letter that leaves
+                           ;   mouse mode were typing: type them too (0 = off)
+RETYPE_TAP_MS    := 200    ; ...a key held longer than this was a deliberate move, not a typed letter
+CLICK_WAIT_MS    := 300    ; a click key may be the first letter of a word: a quick tap clicks only this
+                           ;   long after release, unless a letter comes first (0 = click at once)
 LONG_PRESS_MS    := 250    ; double key held at least this long counts as a long press
 SHORT_IS_DOUBLE  := true   ; double key: short = double-click, long = middle click; false = the other way round
 CURSOR_FILE      := A_ScriptDir "\keyboard-mouse.cur"   ; pointer shown in mouse mode
@@ -72,6 +81,8 @@ held := Map()                       ; "L"/"R" -> physical key holding that butto
 dblKey := "", dblDownAt := 0, dblLong := false  ; double/middle key while held; its long-press action fired
 snapAt := 0                         ; when to look for a button to snap to (0 = not pending)
 lastSnap := ""                      ; button last snapped to; not snapped back to until the pointer leaves it
+taps := []                          ; recent mouse key presses {sc, role, down, up, shift, acted}, to retype them
+pending := []                       ; clicks held back by CLICK_WAIT_MS: {btn, sc, down, up, x, y, tap}
 SetPointer(false)                   ; undo a pointer left over if the script was killed
 OnExit((*) => (SetPointer(false), 0))   ; must return 0, or the exit is cancelled
 
@@ -91,18 +102,125 @@ ExitsMode(hk) => mouseMode && RoleOf(hk) = ""
 HotIf ExitsMode
 for range in [[0x02, 0x0B], [0x10, 0x19], [0x1E, 0x26], [0x2C, 0x32]]   ; 1-0, Q-P, A-L, Z-M
     Loop range[2] - range[1] + 1
-        Hotkey "~*sc" Format("{:03X}", range[1] + A_Index - 1), (*) => SetMode(false)
+        Hotkey "*sc" Format("{:03X}", range[1] + A_Index - 1), ExitAndType
 HotIf
+
+; Leave mouse mode and type the key, after any mouse keys that were really the start of the word.
+ExitAndType(hk) {
+    typed := RetypeKeys()
+    pending.Length := 0             ; held-back clicks were letters: drop them
+    SetMode(false)
+    if typed != ""
+        Send typed                  ; not Blind: each key with the Shift state it was pressed with
+    Send "{Blind}{" KeyOf(hk) "}"
+}
+
+; The mouse keys tapped at typing speed right before now, as Send keys; "" if there are none
+; or if one of them clicked (the click already moved the text cursor or opened a menu);
+; a click still held back by CLICK_WAIT_MS hasn't happened, so it is retyped.
+RetypeKeys() {
+    if !RETYPE_GAP_MS
+        return ""
+    now := A_TickCount, next := now, keys := ""
+    i := taps.Length
+    while i >= 1 {
+        tp := taps[i--]
+        ; up = 0 and the key released: the release came while the script was busy, so it was short
+        heldFor := tp.up ? tp.up - tp.down : GetKeyState(tp.sc, "P") ? now - tp.down : 0
+        if next - tp.down > RETYPE_GAP_MS || heldFor > RETYPE_TAP_MS
+            break
+        if tp.acted
+            return ""
+        keys := (tp.shift ? "+{" : "{") tp.sc "}" keys, next := tp.down
+    }
+    return keys
+}
 
 OnMouseKey(hk) {
     global dblKey, dblDownAt, dblLong
-    r := RoleOf(hk)
+    r := RoleOf(hk), sc := KeyOf(hk)
+    if !RecordTap(sc, r) && IsButton(r)
+        return                      ; auto-repeat of a click key: its press is already handled
+    if IsButton(r) {
+        if pending.Length {         ; the same click key again is a double-click; another one may be typing
+            if pending[pending.Length].sc != sc
+                return HoldBack(r, sc)
+            FlushPending()
+        } else if CLICK_WAIT_MS && !GetKeyState("Ctrl")
+            return HoldBack(r, sc)
+    }
     if r = "D" {                    ; Tick() decides short or long press; ignore key auto-repeat
         if dblKey = ""
             dblKey := KeyOf(hk), dblDownAt := A_TickCount, dblLong := false
     } else if IsButton(r)
         ButtonDown(r, KeyOf(hk))
     ; other keys: just swallowed; Tick() reads their physical state
+}
+
+; Remember a mouse key press; false if it is the key's auto-repeat.
+RecordTap(sc, role) {
+    for tp in taps
+        if tp.sc = sc && !tp.up
+            return false
+    taps.Push({sc: sc, role: role, down: A_TickCount, up: 0, shift: GetKeyState("Shift"), acted: IsButton(role)})
+    if taps.Length > 20
+        taps.RemoveAt(1)
+    return true
+}
+
+; ---- held-back clicks: a click key may be the first letter of a word ----
+HoldBack(btn, sc) {
+    MouseGetPos &x, &y
+    tap := taps[taps.Length], tap.acted := false
+    pending.Push({btn: btn, sc: sc, down: A_TickCount, up: 0, x: x, y: y, tap: tap})
+}
+
+; Called by Tick(): click once no letter came in time; a key still held past a tap is a press-and-hold.
+ResolvePending() {
+    while pending.Length {
+        it := pending[1]
+        if GetKeyState(it.sc, "P") {
+            if A_TickCount - it.down < RETYPE_TAP_MS
+                return
+            pending.RemoveAt(1), FirePending(it, true)
+        } else {
+            if !it.up
+                it.up := A_TickCount
+            if A_TickCount - it.up < CLICK_WAIT_MS
+                return
+            pending.RemoveAt(1), FirePending(it, false)
+        }
+    }
+}
+
+FlushPending() {
+    while pending.Length {
+        it := pending.RemoveAt(1)
+        FirePending(it, GetKeyState(it.sc, "P"))
+    }
+}
+
+; Do a held-back click where the pointer was when its key went down, then put the pointer back.
+FirePending(it, hold) {
+    global dblKey, dblDownAt, dblLong
+    it.tap.acted := true
+    if it.btn = "D" && hold {       ; DblKeyTick() takes over: short or long press
+        dblKey := it.sc, dblDownAt := it.down, dblLong := false
+        return
+    }
+    MouseGetPos &x, &y
+    if moved := x != it.x || y != it.y
+        MouseMove it.x, it.y, 0
+    if hold
+        ButtonDown(it.btn, it.sc)
+    else if it.btn = "D"
+        Send SHORT_IS_DOUBLE ? "{Blind}{Click 2}" : "{Blind}{MButton}"
+    else
+        Send "{Blind}{" it.btn "Button}"
+    if moved
+        MouseMove x, y, 0
+    if !hold && (it.btn = "L" || it.btn = "D" && SHORT_IS_DOUBLE)
+        AfterLeftClick()
 }
 
 ; Caps Lock stays forced off, so a stray modifier can't switch it on; Shift+CapsLock is the only way to toggle it
@@ -126,6 +244,7 @@ SetCapsLockState "AlwaysOff"
 #SuspendExempt false
 
 SwitchHand() {
+    FlushPending()
     global hand, K, moving, snapAt
     hand := hand = "right" ? "left" : "right"
     K := HANDS[hand], moving := false, snapAt := 0
@@ -136,8 +255,11 @@ SwitchHand() {
 
 SetMode(on) {
     global mouseMode, moving, dblKey, snapAt, lastSnap
+    FlushPending()                  ; clicks held back so far still happen
     SetTimer ExitMode, 0
+    SetTimer TextClickCheck, 0
     mouseMode := on, moving := false, dblKey := "", snapAt := 0, lastSnap := ""
+    taps.Length := 0
     SetPointer(on)
     if on
         SetTimer Tick, TICK_MS      ; Tick() stops itself once mode is off and no button is held
@@ -160,6 +282,7 @@ ButtonDown(btn, sc) {
         return
     lastSnap := ""                  ; the click may change what is on screen
     SetTimer ExitMode, 0            ; second click of a double-click keeps the mode on
+    SetTimer TextClickCheck, 0
     held[btn] := sc
     Send "{Blind}{" btn "Button down}"
 }
@@ -170,16 +293,62 @@ DblKeyTick() {
     if dblKey = ""
         return
     if !GetKeyState(dblKey, "P") {
-        if !dblLong                 ; short press
+        if !dblLong {               ; short press
             Send SHORT_IS_DOUBLE ? "{Blind}{Click 2}" : "{Blind}{MButton}"
+            if SHORT_IS_DOUBLE
+                AfterLeftClick()
+        }
         dblKey := ""                ; a held middle button is released by Tick() via `held`
     } else if !dblLong && A_TickCount - dblDownAt >= LONG_PRESS_MS {
         dblLong := true
         if SHORT_IS_DOUBLE
             ButtonDown("M", dblKey) ; middle button stays down while the key is held
         else
-            Send "{Blind}{Click 2}"
+            Send("{Blind}{Click 2}"), AfterLeftClick()
     }
+}
+
+; After a left or double click: leave mouse mode, at once or if it landed in a text field
+; (once a second click can no longer come).
+AfterLeftClick() {
+    if !mouseMode
+        return
+    if EXIT_AFTER_CLICK
+        SetTimer ExitMode, -DOUBLE_CLICK_MS
+    else if TEXT_CLICK_EXIT && !GetKeyState("Ctrl")
+        SetTimer TextClickCheck, -DOUBLE_CLICK_MS
+}
+
+TextClickCheck() {
+    if mouseMode && !held.Count && IsTextFocused()
+        SetMode(false)
+}
+
+; Whether keyboard focus is in a field you can type into: a Win32 text cursor (classic edits,
+; Word, Chrome and Electron fields) or a UI Automation edit/document whose value isn't read-only.
+IsTextFocused() {
+    info := Buffer(cb := 8 + 6 * A_PtrSize + 16, 0)     ; GUITHREADINFO of the foreground thread
+    NumPut("UInt", cb, info)
+    if DllCall("GetGUIThreadInfo", "UInt", 0, "Ptr", info) && NumGet(info, 8 + 5 * A_PtrSize, "Ptr")
+        return true                 ; hwndCaret
+    if !GetUIA()
+        return false
+    try {
+        ComCall(8, UIA, "Ptr*", &p := 0)                                    ; GetFocusedElement
+        if !p
+            return false
+        el := ComValue(13, p)
+        ComCall(21, el, "Int*", &type := 0)                                 ; get_CurrentControlType
+        if type != 50004 && type != 50030                                   ; Edit, Document
+            return false
+        return BoolProp(el, 30043) && !BoolProp(el, 30046)  ; IsValuePatternAvailable, ValueIsReadOnly
+    }
+    return false
+}
+
+BoolProp(el, id) {
+    ComCall(10, el, "Int", id, "Ptr", v := Buffer(24, 0))                   ; GetCurrentPropertyValue
+    return NumGet(v, 0, "UShort") = 11 && NumGet(v, 8, "Short") != 0        ; VT_BOOL
 }
 
 Tick() {
@@ -189,9 +358,13 @@ Tick() {
         if !GetKeyState(sc, "P") {
             Send "{Blind}{" btn "Button up}"
             held.Delete(btn)
-            if btn = "L" && EXIT_AFTER_CLICK && mouseMode
-                SetTimer ExitMode, -DOUBLE_CLICK_MS
+            if btn = "L"
+                AfterLeftClick()
         }
+    for tp in taps                  ; note when recorded presses end
+        if !tp.up && !GetKeyState(tp.sc, "P")
+            tp.up := A_TickCount
+    ResolvePending()
     if !mouseMode {
         if !held.Count
             SetTimer Tick, 0
@@ -217,7 +390,10 @@ Tick() {
         }
     } else {
         if moving && SNAP_ON_STOP && !P("slow") && !held.Count
-            snapAt := A_TickCount + SNAP_DELAY_MS
+            ; a short nudge may be a typed letter: wait until the next one could no longer come, as
+            ; the button lookup keeps the script busy and would make that letter look too late to retype
+            snapAt := A_TickCount + (A_TickCount - moveStartAt < RETYPE_TAP_MS
+                ? Max(SNAP_DELAY_MS, RETYPE_GAP_MS) : SNAP_DELAY_MS)
         moving := false
         if snapAt && A_TickCount >= snapAt {
             snapAt := 0
@@ -244,6 +420,16 @@ ON_CLICKABLE := Map(50000, 1, 50002, 1, 50003, 1, 50004, 1, 50005, 1, 50011, 1, 
 UIA := ""                           ; created on first use; false if UI Automation is unavailable
 
 SnapPx(px) => px * A_ScreenDPI / 96
+
+; The CUIAutomation object, created on first use; false if UI Automation is unavailable.
+GetUIA() {
+    global UIA
+    if UIA = ""
+        try UIA := ComObject("{ff48dba4-60ef-4201-aa87-54103eef594e}", "{30cbe57d-d9d0-452a-ab13-7ac5ac4825ee}")
+        catch
+            UIA := false
+    return UIA
+}
 
 ; Jump onto the nearest small button within SNAP_RADIUS, unless the pointer is already on something clickable.
 SnapToButton() {
@@ -308,12 +494,7 @@ DistToRect(e, x, y) {
 
 ; The UI element at a screen point: {el, type, l, t, r, b}, or "" if there is none.
 ElementAt(x, y) {
-    global UIA
-    if UIA = ""
-        try UIA := ComObject("{ff48dba4-60ef-4201-aa87-54103eef594e}", "{30cbe57d-d9d0-452a-ab13-7ac5ac4825ee}")
-        catch
-            UIA := false
-    if !UIA
+    if !GetUIA()
         return ""
     ComCall(7, UIA, "Int64", (x & 0xFFFFFFFF) | (y << 32), "Ptr*", &p := 0)   ; IUIAutomation::ElementFromPoint
     if !p
