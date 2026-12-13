@@ -20,6 +20,7 @@ In mouse mode:
 | Middle click: hold the double-click key (keep holding to drag) | `D` | `K` |
 
 The keys are physical positions (scan codes), so they work on any layout; on Czech QWERTZ the right-hand mode's scroll keys read `Y X C V`.
+When you stop moving, the pointer snaps onto a small button within reach (a tab's close `×`, a toolbar icon), unless it is already on something clickable. Hold the slow key while stopping to skip the snap; nudging away from a button you snapped to doesn't snap back to it.
 Any other letter or digit leaves mouse mode and is typed as usual.
 With Ctrl held, keys go to the app as usual (Ctrl+C/V); the click keys give Ctrl+click.
 
@@ -30,6 +31,7 @@ With Ctrl held, keys go to the app as usual (Ctrl+C/V); the click keys give Ctrl
 
 ## Customise
 - Speeds, scrolling and keys: the settings at the top of `keyboard-mouse.ahk`. Reload by double-clicking the file.
+- Snapping: `SNAP_ON_STOP`, `SNAP_RADIUS`, `SNAP_MAX_SIZE`, `SNAP_DELAY_MS`.
 - `SHORT_IS_DOUBLE := false` swaps the double-click key: short press = middle click, long press = double-click. `LONG_PRESS_MS` sets how long a long press is.
 - Pointer outline: `pwsh -File make-cursor.ps1 -Color FFB000 -Width 4 -Alpha 230` rebuilds `keyboard-mouse.cur`.
 
@@ -37,3 +39,4 @@ With Ctrl held, keys go to the app as usual (Ctrl+C/V); the click keys give Ctrl
 - Can't control windows running as administrator unless the script runs as administrator too.
   There, CapsLock acts as plain Caps Lock.
 - In mouse mode the text cursor and link hand are shown as the outlined arrow.
+- Snapping works only in apps that expose their buttons to UI Automation (browsers, Office, Explorer and most others; not games or some custom-drawn apps). Each snap takes about 0.1 s to look around.
