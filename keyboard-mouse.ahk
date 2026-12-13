@@ -6,7 +6,7 @@
 ;     move   left / up / down / right   J K L ;           A S D F     (speeds up while held)
 ;     slow, precise moves (hold)        A                 ;
 ;     scroll left / up / down / right   Z X C V           M , . /     (Z = Y on Czech QWERTZ)
-;     left / right / middle click       F D S             J K L       (hold left click to drag)
+;     left / double / right click       F D S             J K L       (hold left click to drag)
 ;   Any other letter or digit leaves mouse mode and is typed as usual
 ;   Ctrl + a key passes through in mouse mode (Ctrl+C/V), except clicks: Ctrl+click
 ;   Shift+CapsLock    real Caps Lock
@@ -41,10 +41,10 @@ HANDS := Map(
     ; scrolling is on the other hand than moving, together with the clicks
     "right", Map("left", "sc024", "up", "sc025", "down", "sc026", "right", "sc027"    ; J K L ;
                , "sLeft", "sc02C", "sUp", "sc02D", "sDown", "sc02E", "sRight", "sc02F" ; Z X C V
-               , "L", "sc021", "R", "sc020", "M", "sc01F", "slow", "sc01E"),         ; F D S, A
+               , "L", "sc021", "D", "sc020", "R", "sc01F", "slow", "sc01E"),         ; F D S, A
     "left",  Map("left", "sc01E", "up", "sc01F", "down", "sc020", "right", "sc021"    ; A S D F
                , "sLeft", "sc032", "sUp", "sc033", "sDown", "sc034", "sRight", "sc035" ; M , . /
-               , "L", "sc024", "R", "sc025", "M", "sc026", "slow", "sc027"))         ; J K L, ;
+               , "L", "sc024", "D", "sc025", "R", "sc026", "slow", "sc027"))         ; J K L, ;
 ROLES := Map()                      ; hand -> (scan code -> role)
 for hand, keys in HANDS {
     ROLES[hand] := Map(), ROLES[hand].CaseSense := false
@@ -58,12 +58,13 @@ if !HANDS.Has(hand)
     hand := "right"
 K := HANDS[hand]
 mouseMode := false, moving := false, moveStartAt := 0, lastScrollAt := 0
-held := Map()                       ; "L"/"R"/"M" -> physical key holding that button
+held := Map()                       ; "L"/"R" -> physical key holding that button
+dblKey := ""                        ; physical double-click key while it is held
 SetPointer(false)                   ; undo a pointer left over if the script was killed
 OnExit((*) => (SetPointer(false), 0))   ; must return 0, or the exit is cancelled
 
 ; mouse keys of the active hand; with Ctrl held only the clicks (Ctrl+click), so Ctrl+C/V etc. still work
-IsButton(role) => role = "L" || role = "R" || role = "M"
+IsButton(role) => role = "L" || role = "R" || role = "D"
 KeyOf(hk) => RegExReplace(hk, "^[~*$]+")        ; "~*sc024" -> "sc024"
 RoleOf(hk) => ROLES[hand].Get(KeyOf(hk), "")
 HotIf (hk) => mouseMode && (r := RoleOf(hk)) != "" && (IsButton(r) || !GetKeyState("Ctrl"))
@@ -82,8 +83,14 @@ for range in [[0x02, 0x0B], [0x10, 0x19], [0x1E, 0x26], [0x2C, 0x32]]   ; 1-0, Q
 HotIf
 
 OnMouseKey(hk) {
+    global dblKey
     r := RoleOf(hk)
-    if IsButton(r)
+    if r = "D" {                    ; double-click once per press, not on key auto-repeat
+        if dblKey = "" {
+            dblKey := KeyOf(hk)
+            Send "{Blind}{Click 2}"
+        }
+    } else if IsButton(r)
         ButtonDown(r, KeyOf(hk))
     ; other keys: just swallowed; Tick() reads their physical state
 }
@@ -118,9 +125,9 @@ SwitchHand() {
 }
 
 SetMode(on) {
-    global mouseMode, moving
+    global mouseMode, moving, dblKey
     SetTimer ExitMode, 0
-    mouseMode := on, moving := false
+    mouseMode := on, moving := false, dblKey := ""
     SetPointer(on)
     if on
         SetTimer Tick, TICK_MS      ; Tick() stops itself once mode is off and no button is held
@@ -146,7 +153,9 @@ ButtonDown(btn, sc) {
 }
 
 Tick() {
-    global moving, moveStartAt, lastScrollAt
+    global moving, moveStartAt, lastScrollAt, dblKey
+    if dblKey != "" && !GetKeyState(dblKey, "P")
+        dblKey := ""
     for btn, sc in held.Clone()     ; release buttons whose key is up
         if !GetKeyState(sc, "P") {
             Send "{Blind}{" btn "Button up}"

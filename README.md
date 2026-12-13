@@ -16,7 +16,7 @@ In mouse mode:
 | Move left / up / down / right (speeds up while held) | `J` `K` `L` `;` | `A` `S` `D` `F` |
 | Slow, precise moves (hold) | `A` | `;` |
 | Scroll left / up / down / right (other hand than moving) | `Z` `X` `C` `V` | `M` `,` `.` `/` |
-| Left / right / middle click (hold left to drag) | `F` `D` `S` | `J` `K` `L` |
+| Left click (hold to drag) / double-click / right click | `F` `D` `S` | `J` `K` `L` |
 
 The keys are physical positions (scan codes), so they work on any layout; on Czech QWERTZ the right-hand mode's scroll keys read `Y X C V`.
 Any other letter or digit leaves mouse mode and is typed as usual.
