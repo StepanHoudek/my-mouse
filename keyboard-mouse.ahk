@@ -11,7 +11,7 @@
 ;       double key held longer = middle click (hold to drag); swap with SHORT_IS_DOUBLE
 ;   When you stop moving, the pointer snaps onto a small button within reach (tab close, toolbar icon...);
 ;     hold the slow key while stopping to skip it
-;   Any other letter or digit leaves mouse mode and is typed as usual; mouse keys tapped at typing
+;   Any other letter, digit or / leaves mouse mode and is typed as usual; mouse keys tapped at typing
 ;     speed just before it are typed too (a left click among them still clicked; a double or right
 ;     click stops it, as typing after one would replace a word or pick a menu item)
 ;   Mouse mode also ends after a click into a text field
@@ -112,11 +112,11 @@ for _, keys in HANDS
         try Hotkey "*" sc, OnMouseKey   ; try: the same key appears in both hands
 HotIf
 
-; any other letter or digit (no Ctrl/Alt/Win) leaves mouse mode and is typed as usual
+; any other letter, digit or / (no Ctrl/Alt/Win) leaves mouse mode and is typed as usual
 ExitsMode(hk) => mouseMode && RoleOf(hk) = ""
     && !GetKeyState("Ctrl") && !GetKeyState("Alt") && !GetKeyState("LWin") && !GetKeyState("RWin")
 HotIf ExitsMode
-for range in [[0x02, 0x0B], [0x10, 0x19], [0x1E, 0x26], [0x2C, 0x32]]   ; 1-0, Q-P, A-L, Z-M
+for range in [[0x02, 0x0B], [0x10, 0x19], [0x1E, 0x26], [0x2C, 0x32], [0x35, 0x35]]   ; 1-0, Q-P, A-L, Z-M, /
     Loop range[2] - range[1] + 1
         Hotkey "*sc" Format("{:03X}", range[1] + A_Index - 1), ExitAndType
 HotIf
