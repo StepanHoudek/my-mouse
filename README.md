@@ -14,7 +14,7 @@ In mouse mode:
 | Action | Right hand | Left hand |
 |---|---|---|
 | Move left / up / down / right (speeds up while held) | `J` `K` `L` `;` | `A` `S` `D` `F` |
-| Slow, precise moves (hold) | `A` | `;` |
+| Slow, precise moves (hold; slows down gradually, `MOVE_DECEL`) | `A` | `;` |
 | Scroll left / up / down / right (other hand than moving) | `Z` `X` `C` `V` | `M` `,` `.` `/` |
 | Left click (hold to drag) / double-click / right click | `F` `D` `S` | `J` `K` `L` |
 | Middle click: hold the double-click key (keep holding to drag) | `D` | `K` |
