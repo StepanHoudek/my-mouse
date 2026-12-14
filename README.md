@@ -24,6 +24,7 @@ When you stop moving, the pointer snaps onto a small button within reach (a tab'
 Any other letter or digit leaves mouse mode and is typed as usual. If you started typing with mouse mode still on, the mouse keys you tapped at typing speed just before it are typed too, so "jak" stays "jak" instead of becoming "k". A left click among them still clicks (so the text may land where the pointer is); a double or right click stops the retyping, since typing after it would replace a word or pick a menu item.
 Mouse mode also ends by itself after a left or double click lands in a text field.
 With Ctrl held, keys go to the app as usual (Ctrl+C/V); the click keys give Ctrl+click.
+A left-button drag copies what it selected, with the mouse or in mouse mode: when you let go, the script sends Ctrl+C. Plain clicks don't, so copy → click → paste still works. Terminals are skipped (Ctrl+C would stop the running program; they copy on select themselves). Any drag counts, so moving a window or dragging files also copies whatever is selected in that app.
 
 ## Setup
 1. Install AutoHotkey v2: `winget install AutoHotkey.AutoHotkey --scope user`
@@ -33,6 +34,7 @@ With Ctrl held, keys go to the app as usual (Ctrl+C/V); the click keys give Ctrl
 ## Customise
 - Speeds, scrolling and keys: the settings at the top of `keyboard-mouse.ahk`. Reload by double-clicking the file.
 - Snapping: `SNAP_ON_STOP`, `SNAP_RADIUS`, `SNAP_MAX_SIZE`, `SNAP_DELAY_MS`.
+- Copy after a drag: `AUTO_COPY`, `AUTO_COPY_DRAG`; terminals skipped: the `noAutoCopy` group next to them.
 - Mouse mode dot: `DOT_SIZE` (0 = none), `DOT_COLOR`, `DOT_CORNER` (`TL`, `TR`, `BL`, `BR`), `DOT_MARGIN`.
 - Leaving mouse mode: `TEXT_CLICK_EXIT`, `EXIT_AFTER_CLICK` (after every click); retyping: `RETYPE_GAP_MS` (0 = off), `RETYPE_TAP_MS`.
 - `SHORT_IS_DOUBLE := false` swaps the double-click key: short press = middle click, long press = double-click. `LONG_PRESS_MS` sets how long a long press is.

@@ -16,6 +16,7 @@
 ;     click stops it, as typing after one would replace a word or pick a menu item)
 ;   Mouse mode also ends after a click into a text field
 ;   Ctrl + a key passes through in mouse mode (Ctrl+C/V), except clicks: Ctrl+click
+;   A left-button drag (with the mouse or in mouse mode) copies what it selected, except in terminals
 ;   Shift+CapsLock    real Caps Lock
 ;   Ctrl+Alt+F12      pause / resume this script
 ;
@@ -41,6 +42,14 @@ SCROLL_MS        := 50     ; ms between wheel notches while a scroll key is held
 EXIT_AFTER_CLICK := false  ; leave mouse mode after a left click
 DOUBLE_CLICK_MS  := 300    ; ...but wait this long, so a second click still makes a double-click
 TEXT_CLICK_EXIT  := true   ; leave mouse mode after a left/double click lands in a text field (same wait)
+AUTO_COPY        := true   ; send Ctrl+C after every left-button drag, to copy what it selected
+AUTO_COPY_DRAG   := 5      ; px the pointer must move with the button down to count as a drag
+GroupAdd "noAutoCopy", "ahk_class ConsoleWindowClass"            ; terminals: Ctrl+C would stop the program,
+GroupAdd "noAutoCopy", "ahk_class CASCADIA_HOSTING_WINDOW_CLASS" ;   and they copy on select themselves
+GroupAdd "noAutoCopy", "ahk_exe mintty.exe"                      ;   (Windows Terminal, Git Bash, WezTerm,
+GroupAdd "noAutoCopy", "ahk_exe wezterm-gui.exe"                 ;   Alacritty, PuTTY)
+GroupAdd "noAutoCopy", "ahk_exe alacritty.exe"
+GroupAdd "noAutoCopy", "ahk_exe putty.exe"
 RETYPE_GAP_MS    := 350    ; mouse keys tapped this close together just before a letter that leaves
                            ;   mouse mode were typing: type them too (0 = off)
 RETYPE_TAP_MS    := 200    ; ...a key held longer than this was a deliberate move, not a typed letter
@@ -85,6 +94,7 @@ dblKey := "", dblDownAt := 0, dblLong := false  ; double/middle key while held; 
 snapAt := 0                         ; when to look for a button to snap to (0 = not pending)
 lastSnap := ""                      ; button last snapped to; not snapped back to until the pointer leaves it
 clickX := 0, clickY := 0            ; where the last left click landed (for TEXT_CLICK_EXIT)
+sel := {x: 0, y: 0}                 ; where the left button last went down, for AUTO_COPY
 taps := []                          ; recent mouse key presses {sc, role, down, up, shift}, to retype them
 SetPointer(false)                   ; undo a pointer left over if the script was killed
 dot := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x20 -DPIScale")    ; E0x20: clicks pass through
@@ -172,6 +182,10 @@ SetCapsLockState "AlwaysOff"
         SetMode(!mouseMode)
 }
 
+; the real mouse's left button, for AUTO_COPY (the script's own clicks call SelDown/SelUp themselves)
+~*LButton:: SelDown()
+~*LButton Up:: SelUp()
+
 #SuspendExempt
 ^!F12:: {
     SetMode(false)
@@ -242,7 +256,28 @@ ButtonDown(btn, sc) {
     SetTimer ExitMode, 0            ; second click of a double-click keeps the mode on
     SetTimer TextClickCheck, 0
     held[btn] := sc
+    if btn = "L"
+        SelDown()
     Send "{Blind}{" btn "Button down}"
+}
+
+; ---- auto copy: after a left-button drag, send Ctrl+C to copy what it selected ----
+SelDown() {
+    MouseGetPos &x, &y
+    sel.x := x, sel.y := y
+}
+
+SelUp() {
+    MouseGetPos &x, &y
+    if AUTO_COPY && Abs(x - sel.x) + Abs(y - sel.y) >= SnapPx(AUTO_COPY_DRAG)
+        SetTimer CopySelection, -50 ; let the app finish selecting
+}
+
+CopySelection() {
+    if GetKeyState("LButton") || GetKeyState("Alt") || GetKeyState("LWin") || GetKeyState("RWin")
+        || WinActive("ahk_group noAutoCopy")
+        return                      ; dragging again, a modifier drag that does something else, or a terminal
+    Send "^c"
 }
 
 ; double/middle key: short press acts on release, long press once the key has been held long enough
@@ -326,7 +361,7 @@ Tick() {
             Send "{Blind}{" btn "Button up}"
             held.Delete(btn)
             if btn = "L"
-                AfterLeftClick()
+                SelUp(), AfterLeftClick()
         }
     for tp in taps                  ; note when recorded presses end
         if !tp.up && !GetKeyState(tp.sc, "P")
