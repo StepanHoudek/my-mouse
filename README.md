@@ -4,7 +4,7 @@ Control the mouse from the keyboard on Windows. An [AutoHotkey v2](https://www.a
 
 | Key | Action |
 |---|---|
-| **CapsLock** | Mouse mode on / off. While on, the pointer gets a blue outline. |
+| **CapsLock** | Mouse mode on / off. While on, a blue dot shows in the bottom-right corner of the main screen and the pointer gets a blue outline. |
 | **Ctrl+CapsLock** | Switch between right-hand and left-hand keys (remembered across restarts). |
 | Shift+CapsLock | Caps Lock on / off (the only way; it is kept off otherwise, so it can't turn on by accident). |
 | Ctrl+Alt+F12 | Pause / resume the script. |
@@ -33,6 +33,7 @@ With Ctrl held, keys go to the app as usual (Ctrl+C/V); the click keys give Ctrl
 ## Customise
 - Speeds, scrolling and keys: the settings at the top of `keyboard-mouse.ahk`. Reload by double-clicking the file.
 - Snapping: `SNAP_ON_STOP`, `SNAP_RADIUS`, `SNAP_MAX_SIZE`, `SNAP_DELAY_MS`.
+- Mouse mode dot: `DOT_SIZE` (0 = none), `DOT_COLOR`, `DOT_CORNER` (`TL`, `TR`, `BL`, `BR`), `DOT_MARGIN`.
 - Leaving mouse mode: `TEXT_CLICK_EXIT`, `EXIT_AFTER_CLICK` (after every click); retyping: `RETYPE_GAP_MS` (0 = off), `RETYPE_TAP_MS`.
 - `SHORT_IS_DOUBLE := false` swaps the double-click key: short press = middle click, long press = double-click. `LONG_PRESS_MS` sets how long a long press is.
 - Pointer outline: `pwsh -File make-cursor.ps1 -Color FFB000 -Width 4 -Alpha 230` rebuilds `keyboard-mouse.cur`.

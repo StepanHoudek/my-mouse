@@ -1,6 +1,7 @@
 ; keyboard-mouse.ahk - CapsLock toggles a mouse mode (AutoHotkey v2)
 ;
-;   CapsLock          mouse mode on / off (pointer gets a blue outline while on; see make-cursor.ps1)
+;   CapsLock          mouse mode on / off (while on: a blue dot in a screen corner, and the pointer
+;                     gets a blue outline; see make-cursor.ps1)
 ;   Ctrl+CapsLock     switch hands (remembered across restarts)
 ;   In mouse mode:                   right hand        left hand
 ;     move   left / up / down / right   J K L ;           A S D F     (speeds up while held)
@@ -52,6 +53,10 @@ SNAP_ON_STOP     := true   ; on stopping, jump onto a small button within reach
 SNAP_RADIUS      := 12     ; px (at 100% scaling): how close the pointer must be to the button
 SNAP_MAX_SIZE    := 32     ; px (at 100% scaling): only buttons this small or smaller are snapped to
 SNAP_DELAY_MS    := 60     ; stopped this long before snapping, so changing direction doesn't snap
+DOT_SIZE         := 14     ; px (at 100% scaling): dot shown in a corner of the main screen in mouse mode (0 = none)
+DOT_COLOR        := "1E90FF"
+DOT_CORNER       := "BR"   ; TL, TR, BL or BR (bottom right: on the taskbar, by the clock)
+DOT_MARGIN       := 6      ; px (at 100% scaling) from the screen edges
 
 ; ---- physical keys per hand: role -> scan code ----
 HANDS := Map(
@@ -82,6 +87,8 @@ lastSnap := ""                      ; button last snapped to; not snapped back t
 clickX := 0, clickY := 0            ; where the last left click landed (for TEXT_CLICK_EXIT)
 taps := []                          ; recent mouse key presses {sc, role, down, up, shift}, to retype them
 SetPointer(false)                   ; undo a pointer left over if the script was killed
+dot := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x20 -DPIScale")    ; E0x20: clicks pass through
+dot.BackColor := DOT_COLOR
 OnExit((*) => (SetPointer(false), 0))   ; must return 0, or the exit is cancelled
 
 ; mouse keys of the active hand; with Ctrl held only the clicks (Ctrl+click), so Ctrl+C/V etc. still work
@@ -190,8 +197,30 @@ SetMode(on) {
     mouseMode := on, moving := false, dblKey := "", snapAt := 0, lastSnap := ""
     taps.Length := 0
     SetPointer(on)
+    ShowDot(on)
     if on
         SetTimer Tick, TICK_MS      ; Tick() stops itself once mode is off and no button is held
+}
+
+; The mouse mode dot: a round, click-through, always-on-top window in a corner of the main screen.
+ShowDot(on) {
+    if !DOT_SIZE
+        return
+    if !on
+        return dot.Hide()
+    MonitorGet MonitorGetPrimary(), &l, &t, &r, &b
+    sz := Round(SnapPx(DOT_SIZE)), m := Round(SnapPx(DOT_MARGIN))
+    x := InStr(DOT_CORNER, "R") ? r - m - sz : l + m
+    y := InStr(DOT_CORNER, "B") ? b - m - sz : t + m
+    dot.Show("NA x" x " y" y " w" sz " h" sz)
+    WinSetRegion "0-0 W" sz " H" sz " E", dot
+    WinSetTransparent 255, dot      ; makes it layered, which click-through needs
+    KeepDotOnTop()
+}
+
+; Put the dot back above the taskbar, which comes to the top when clicked.
+KeepDotOnTop() {                    ; HWND_TOPMOST; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+    DllCall("SetWindowPos", "Ptr", dot.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13)
 }
 
 ; Swap the system pointers for the outlined one; drawn by Windows itself, so it never lags.
@@ -307,6 +336,9 @@ Tick() {
             SetTimer Tick, 0
         return
     }
+    static dotAt := 0
+    if DOT_SIZE && A_TickCount - dotAt >= 1000
+        dotAt := A_TickCount, KeepDotOnTop()
     if GetKeyState("Ctrl") {        ; Ctrl+key goes to the app, so don't move or scroll
         moving := false, snapAt := 0
         return
