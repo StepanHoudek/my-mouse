@@ -93,7 +93,8 @@ held := Map()                       ; "L"/"R" -> physical key holding that butto
 dblKey := "", dblDownAt := 0, dblLong := false  ; double/middle key while held; its long-press action fired
 snapAt := 0                         ; when to look for a button to snap to (0 = not pending)
 lastSnap := ""                      ; button last snapped to; not snapped back to until the pointer leaves it
-clickX := 0, clickY := 0            ; where the last left click landed (for TEXT_CLICK_EXIT)
+clickX := 0, clickY := 0, clickAt := 0  ; where and when the last left click landed (for TEXT_CLICK_EXIT)
+clickExit := ""                     ; mode about to end after that click: "always" (EXIT_AFTER_CLICK), "text" (if in a text field)
 sel := {x: 0, y: 0}                 ; where the left button last went down, for AUTO_COPY
 taps := []                          ; recent mouse key presses {sc, role, down, up, shift}, to retype them
 SetPointer(false)                   ; undo a pointer left over if the script was killed
@@ -121,7 +122,12 @@ for range in [[0x02, 0x0B], [0x10, 0x19], [0x1E, 0x26], [0x2C, 0x32]]   ; 1-0, Q
 HotIf
 
 ; Leave mouse mode and type the key, after any mouse keys that were really the start of the word.
+; If a click was about to end the mode (into a text field), that click ended it: the keys up to it
+; were mouse use, not typing, so only keys tapped after it are retyped.
 ExitAndType(hk) {
+    if clickExit = "always" || clickExit = "text" && IsTextFocusedAt(clickX, clickY)
+        while taps.Length && taps[1].down <= clickAt
+            taps.RemoveAt(1)
     typed := RetypeKeys()
     SetMode(false)
     if typed != ""
@@ -204,10 +210,12 @@ SwitchHand() {
     SetTimer () => ToolTip(), -1500
 }
 
+; Turns mouse mode on or off. Either way the recorded mouse keys are forgotten: only ExitAndType retypes them.
 SetMode(on) {
-    global mouseMode, moving, dblKey, snapAt, lastSnap
+    global mouseMode, moving, dblKey, snapAt, lastSnap, clickExit
     SetTimer ExitMode, 0
     SetTimer TextClickCheck, 0
+    clickExit := ""
     mouseMode := on, moving := false, dblKey := "", snapAt := 0, lastSnap := ""
     taps.Length := 0
     SetPointer(on)
@@ -249,12 +257,13 @@ SetPointer(on) {
 ExitMode() => SetMode(false)
 
 ButtonDown(btn, sc) {
-    global lastSnap
+    global lastSnap, clickExit
     if held.Has(btn)                ; key auto-repeat
         return
     lastSnap := ""                  ; the click may change what is on screen
     SetTimer ExitMode, 0            ; second click of a double-click keeps the mode on
     SetTimer TextClickCheck, 0
+    clickExit := ""
     held[btn] := sc
     if btn = "L"
         SelDown()
@@ -304,19 +313,21 @@ DblKeyTick() {
 ; After a left or double click at x, y (default: the pointer): leave mouse mode, at once or if it
 ; landed in a text field (once a second click can no longer come).
 AfterLeftClick(x := "", y := "") {
-    global clickX, clickY
+    global clickX, clickY, clickAt, clickExit
     if !mouseMode
         return
     if x = ""
         MouseGetPos &x, &y
-    clickX := x, clickY := y
+    clickX := x, clickY := y, clickAt := A_TickCount
     if EXIT_AFTER_CLICK
-        SetTimer ExitMode, -DOUBLE_CLICK_MS
+        clickExit := "always", SetTimer(ExitMode, -DOUBLE_CLICK_MS)
     else if TEXT_CLICK_EXIT && !GetKeyState("Ctrl")
-        SetTimer TextClickCheck, -DOUBLE_CLICK_MS
+        clickExit := "text", SetTimer(TextClickCheck, -DOUBLE_CLICK_MS)
 }
 
 TextClickCheck() {
+    global clickExit
+    clickExit := ""
     if mouseMode && !held.Count && IsTextFocusedAt(clickX, clickY)
         SetMode(false)
 }
