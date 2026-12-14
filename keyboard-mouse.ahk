@@ -14,7 +14,6 @@
 ;   Any other letter, digit or / leaves mouse mode and is typed as usual; mouse keys tapped at typing
 ;     speed just before it are typed too (a left click among them still clicked; a double or right
 ;     click stops it, as typing after one would replace a word or pick a menu item)
-;   Mouse mode also ends after a click into a text field
 ;   Ctrl + a key passes through in mouse mode (Ctrl+C/V), except clicks: Ctrl+click
 ;   A left-button drag (with the mouse or in mouse mode) copies what it selected, except in terminals
 ;   Shift+CapsLock    real Caps Lock
@@ -37,12 +36,11 @@ TICK_MS          := 10
 MOVE_START       := 3      ; px per tick when a move key is first pressed
 MOVE_MAX         := 40     ; px per tick at full speed
 MOVE_ACCEL       := 0.05   ; extra px per tick for every ms the key is held
-MOVE_SLOW        := 1      ; px per tick while the slow key is held
+MOVE_SLOW        := 2      ; px per tick while the slow key is held
 MOVE_DECEL       := 0.1    ; ...reached gradually: px per tick lost for every ms it is held (0.1: full speed to slow in 0.4 s)
 SCROLL_MS        := 50     ; ms between wheel notches while a scroll key is held
 EXIT_AFTER_CLICK := false  ; leave mouse mode after a left click
 DOUBLE_CLICK_MS  := 300    ; ...but wait this long, so a second click still makes a double-click
-TEXT_CLICK_EXIT  := true   ; leave mouse mode after a left/double click lands in a text field (same wait)
 AUTO_COPY        := true   ; send Ctrl+C after every left-button drag, to copy what it selected
 AUTO_COPY_DRAG   := 5      ; px the pointer must move with the button down to count as a drag
 GroupAdd "noAutoCopy", "ahk_class ConsoleWindowClass"            ; terminals: Ctrl+C would stop the program,
@@ -95,8 +93,7 @@ held := Map()                       ; "L"/"R" -> physical key holding that butto
 dblKey := "", dblDownAt := 0, dblLong := false  ; double/middle key while held; its long-press action fired
 snapAt := 0                         ; when to look for a button to snap to (0 = not pending)
 lastSnap := ""                      ; button last snapped to; not snapped back to until the pointer leaves it
-clickX := 0, clickY := 0, clickAt := 0  ; where and when the last left click landed (for TEXT_CLICK_EXIT)
-clickExit := ""                     ; mode about to end after that click: "always" (EXIT_AFTER_CLICK), "text" (if in a text field)
+clickAt := 0, clickExit := false    ; when the last left click landed; EXIT_AFTER_CLICK is about to end the mode after it
 sel := {x: 0, y: 0}                 ; where the left button last went down, for AUTO_COPY
 taps := []                          ; recent mouse key presses {sc, role, down, up, shift}, to retype them
 SetPointer(false)                   ; undo a pointer left over if the script was killed
@@ -124,10 +121,10 @@ for range in [[0x02, 0x0B], [0x10, 0x19], [0x1E, 0x26], [0x2C, 0x32], [0x35, 0x3
 HotIf
 
 ; Leave mouse mode and type the key, after any mouse keys that were really the start of the word.
-; If a click was about to end the mode (into a text field), that click ended it: the keys up to it
+; If a click was about to end the mode (EXIT_AFTER_CLICK), that click ended it: the keys up to it
 ; were mouse use, not typing, so only keys tapped after it are retyped.
 ExitAndType(hk) {
-    if clickExit = "always" || clickExit = "text" && IsTextFocusedAt(clickX, clickY)
+    if clickExit
         while taps.Length && taps[1].down <= clickAt
             taps.RemoveAt(1)
     typed := RetypeKeys()
@@ -216,8 +213,7 @@ SwitchHand() {
 SetMode(on) {
     global mouseMode, moving, dblKey, snapAt, lastSnap, clickExit
     SetTimer ExitMode, 0
-    SetTimer TextClickCheck, 0
-    clickExit := ""
+    clickExit := false
     mouseMode := on, moving := false, dblKey := "", snapAt := 0, lastSnap := ""
     taps.Length := 0
     SetPointer(on)
@@ -264,8 +260,7 @@ ButtonDown(btn, sc) {
         return
     lastSnap := ""                  ; the click may change what is on screen
     SetTimer ExitMode, 0            ; second click of a double-click keeps the mode on
-    SetTimer TextClickCheck, 0
-    clickExit := ""
+    clickExit := false
     held[btn] := sc
     if btn = "L"
         SelDown()
@@ -312,59 +307,15 @@ DblKeyTick() {
     }
 }
 
-; After a left or double click at x, y (default: the pointer): leave mouse mode, at once or if it
-; landed in a text field (once a second click can no longer come).
-AfterLeftClick(x := "", y := "") {
-    global clickX, clickY, clickAt, clickExit
-    if !mouseMode
+; After a left or double click: with EXIT_AFTER_CLICK, leave mouse mode once a second click can no longer come.
+AfterLeftClick() {
+    global clickAt, clickExit
+    if !mouseMode || !EXIT_AFTER_CLICK
         return
-    if x = ""
-        MouseGetPos &x, &y
-    clickX := x, clickY := y, clickAt := A_TickCount
-    if EXIT_AFTER_CLICK
-        clickExit := "always", SetTimer(ExitMode, -DOUBLE_CLICK_MS)
-    else if TEXT_CLICK_EXIT && !GetKeyState("Ctrl")
-        clickExit := "text", SetTimer(TextClickCheck, -DOUBLE_CLICK_MS)
+    clickAt := A_TickCount, clickExit := true
+    SetTimer ExitMode, -DOUBLE_CLICK_MS
 }
 
-TextClickCheck() {
-    global clickExit
-    clickExit := ""
-    if mouseMode && !held.Count && IsTextFocusedAt(clickX, clickY)
-        SetMode(false)
-}
-
-; Whether keyboard focus is in a field you can type into and the point x, y is inside that field,
-; so a click that only moved focus elsewhere (Chrome's new tab button focuses the address bar)
-; doesn't count. A field is a Win32 text cursor (classic edits, Word, Chrome and Electron fields)
-; or a UI Automation edit/document whose value isn't read-only.
-IsTextFocusedAt(x, y) {
-    if !GetUIA()
-        return false
-    try {
-        ComCall(8, UIA, "Ptr*", &p := 0)                                    ; GetFocusedElement
-        if !p
-            return false
-        el := ComValue(13, p)
-        ComCall(43, el, "Ptr", rc := Buffer(16))                            ; get_CurrentBoundingRectangle
-        if x < NumGet(rc, 0, "Int") || y < NumGet(rc, 4, "Int") || x >= NumGet(rc, 8, "Int") || y >= NumGet(rc, 12, "Int")
-            return false
-        info := Buffer(cb := 8 + 6 * A_PtrSize + 16, 0)                    ; GUITHREADINFO, foreground thread
-        NumPut("UInt", cb, info)
-        if DllCall("GetGUIThreadInfo", "UInt", 0, "Ptr", info) && NumGet(info, 8 + 5 * A_PtrSize, "Ptr")
-            return true                                                     ; hwndCaret
-        ComCall(21, el, "Int*", &type := 0)                                 ; get_CurrentControlType
-        if type != 50004 && type != 50030                                   ; Edit, Document
-            return false
-        return BoolProp(el, 30043) && !BoolProp(el, 30046)  ; IsValuePatternAvailable, ValueIsReadOnly
-    }
-    return false
-}
-
-BoolProp(el, id) {
-    ComCall(10, el, "Int", id, "Ptr", v := Buffer(24, 0))                   ; GetCurrentPropertyValue
-    return NumGet(v, 0, "UShort") = 11 && NumGet(v, 8, "Short") != 0        ; VT_BOOL
-}
 
 Tick() {
     global moving, moveStartAt, lastScrollAt, snapAt, lastSnap, speed, speedAt
