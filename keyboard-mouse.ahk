@@ -23,6 +23,8 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
 #UseHook true
+#HotIfTimeout 200   ; under Windows' own limit for the hook (LowLevelHooksTimeout, 300 ms by default):
+                    ;   past it a key counts as a timeout, and after a few Windows removes the hook (see RenewHook)
 InstallKeybdHook()
 SendMode "Input"
 CoordMode "Mouse", "Screen"
@@ -164,6 +166,15 @@ RecordTap(sc, role) {
     taps.Push({sc: sc, role: role, down: A_TickCount, up: 0, shift: GetKeyState("Shift")})
     if taps.Length > 20
         taps.RemoveAt(1)
+}
+
+; Windows silently removes a keyboard hook that answers too slowly too often, e.g. while a snap
+; lookup waits on a busy app; then no hotkey works and CapsLock is plain Caps Lock until a reload.
+; So re-register it every 10 s while the keyboard is idle.
+SetTimer RenewHook, 10000
+RenewHook() {
+    if A_TimeIdleKeyboard >= 1000 && !held.Count && dblKey = ""
+        InstallKeybdHook(true, true)
 }
 
 ; Caps Lock stays forced off, so a stray modifier can't switch it on; Shift+CapsLock is the only way to toggle it
