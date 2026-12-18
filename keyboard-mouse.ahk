@@ -6,6 +6,7 @@
 ;   In mouse mode:                   right hand        left hand
 ;     move   left / up / down / right   J K L ;           A S D F     (speeds up while held)
 ;     slow, precise moves (hold)        A                 ;           (slows down gradually)
+;       tap it, then press and hold it = finest moves, 1 px at a time
 ;     scroll left / up / down / right   Z X C V           M , . /     (Z = Y on Czech QWERTZ)
 ;     left / double / right click       F D S             J K L       (hold left click to drag)
 ;       double key held longer = middle click (hold to drag); swap with SHORT_IS_DOUBLE
@@ -39,6 +40,8 @@ MOVE_MAX         := 40     ; px per tick at full speed
 MOVE_ACCEL       := 0.05   ; extra px per tick for every ms the key is held
 MOVE_SLOW        := 2      ; px per tick while the slow key is held
 MOVE_DECEL       := 0.1    ; ...reached gradually: px per tick lost for every ms it is held (0.1: full speed to slow in 0.4 s)
+MOVE_FINE        := 1      ; px per tick while the slow key is held after a quick tap of it (double tap and hold)
+FINE_TAP_MS      := 300    ; ...the tap, and the gap before pressing it again, each at most this long
 SCROLL_MS        := 50     ; ms between wheel notches while a scroll key is held
 EXIT_AFTER_CLICK := false  ; leave mouse mode after a left click
 DOUBLE_CLICK_MS  := 300    ; ...but wait this long, so a second click still makes a double-click
@@ -82,6 +85,8 @@ if !HANDS.Has(hand)
 K := HANDS[hand]
 mouseMode := false, moving := false, moveStartAt := 0, lastScrollAt := 0
 speed := 0, speedAt := 0            ; current move speed in px per tick, and when it was last updated
+slowHeld := false, slowDownAt := 0, slowUpAt := 0   ; slow key held; when it was last pressed and released
+fine := false                       ; the slow key is held after a quick tap of it: MOVE_FINE
 held := Map()                       ; "L"/"R" -> physical key holding that button
 dblKey := "", dblDownAt := 0, dblLong := false  ; double/middle key while held; its long-press action fired
 snapAt := 0                         ; when to look for a button to snap to (0 = not pending)
@@ -148,10 +153,15 @@ RetypeKeys() {
 }
 
 OnMouseKey(hk) {
-    global dblKey, dblDownAt, dblLong
+    global dblKey, dblDownAt, dblLong, slowHeld, slowDownAt, slowUpAt, fine
     r := RoleOf(hk)
     RecordTap(KeyOf(hk), r)
-    if r = "D" {                    ; Tick() decides short or long press; ignore key auto-repeat
+    if r = "slow" {                 ; a quick tap just before this press makes it fine; ignore key auto-repeat
+        if !slowHeld {
+            fine := slowUpAt - slowDownAt <= FINE_TAP_MS && A_TickCount - slowUpAt <= FINE_TAP_MS
+            slowHeld := true, slowDownAt := A_TickCount
+        }
+    } else if r = "D" {             ; Tick() decides short or long press; ignore key auto-repeat
         if dblKey = ""
             dblKey := KeyOf(hk), dblDownAt := A_TickCount, dblLong := false
     } else if IsButton(r)
@@ -198,9 +208,9 @@ SetCapsLockState "AlwaysOff"
 #SuspendExempt false
 
 SwitchHand() {
-    global hand, K, moving, snapAt
+    global hand, K, moving, snapAt, slowHeld, fine
     hand := hand = "right" ? "left" : "right"
-    K := HANDS[hand], moving := false, snapAt := 0
+    K := HANDS[hand], moving := false, snapAt := 0, slowHeld := false, fine := false
     RegWrite hand, "REG_SZ", SETTINGS_KEY, "Hand"
     ToolTip hand = "left" ? "Mouse: left hand (ASDF move, JKL click)" : "Mouse: right hand (JKL; move, FDS click)"
     SetTimer () => ToolTip(), -1500
@@ -208,10 +218,11 @@ SwitchHand() {
 
 ; Turns mouse mode on or off. Either way the recorded mouse keys are forgotten: only ExitAndType retypes them.
 SetMode(on) {
-    global mouseMode, moving, dblKey, snapAt, lastSnap, clickExit
+    global mouseMode, moving, dblKey, snapAt, lastSnap, clickExit, slowHeld, slowUpAt, fine
     SetTimer ExitMode, 0
     clickExit := false
     mouseMode := on, moving := false, dblKey := "", snapAt := 0, lastSnap := ""
+    slowHeld := false, slowUpAt := 0, fine := false
     taps.Length := 0
     SetPointer(on)
     ShowDot(on)
@@ -294,7 +305,7 @@ AfterLeftClick() {
 
 
 Tick() {
-    global moving, moveStartAt, lastScrollAt, snapAt, lastSnap, speed, speedAt
+    global moving, moveStartAt, lastScrollAt, snapAt, lastSnap, speed, speedAt, slowHeld, slowUpAt, fine
     DblKeyTick()
     for btn, sc in held.Clone()     ; release buttons whose key is up
         if !GetKeyState(sc, "P") {
@@ -314,19 +325,22 @@ Tick() {
     static dotAt := 0
     if DOT_SIZE && A_TickCount - dotAt >= 1000
         dotAt := A_TickCount, KeepDotOnTop()
+    P(role) => GetKeyState(K[role], "P")
+    if slowHeld && !P("slow")       ; slow key released: note when, for the next press
+        slowHeld := false, slowUpAt := A_TickCount, fine := false
     if GetKeyState("Ctrl") {        ; Ctrl+key goes to the app, so don't move or scroll
         moving := false, snapAt := 0
         return
     }
-    P(role) => GetKeyState(K[role], "P")
     dx := P("right") - P("left")
     dy := P("down") - P("up")
     if (dx || dy) {
+        slow := fine ? MOVE_FINE : MOVE_SLOW
         if !moving
-            moving := true, moveStartAt := A_TickCount, speed := P("slow") ? MOVE_SLOW : MOVE_START
+            moving := true, moveStartAt := A_TickCount, speed := P("slow") ? slow : MOVE_START
         else {                      ; speed up while moving; with the slow key, slow down gradually
             dt := A_TickCount - speedAt
-            speed := P("slow") ? Max(MOVE_SLOW, speed - dt * MOVE_DECEL) : Min(MOVE_MAX, speed + dt * MOVE_ACCEL)
+            speed := P("slow") ? Max(slow, speed - dt * MOVE_DECEL) : Min(MOVE_MAX, speed + dt * MOVE_ACCEL)
         }
         speedAt := A_TickCount
         snapAt := 0
